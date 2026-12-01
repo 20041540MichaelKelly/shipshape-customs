@@ -1,0 +1,23 @@
+# Copy to .github/workflows/customs.yml, then make "customs" a required status check.
+name: customs
+on:
+  pull_request:
+
+permissions:
+  contents: read
+  pull-requests: write     # PR comment
+  security-events: write   # SARIF upload
+
+jobs:
+  customs:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: 20041540MichaelKelly/shipshape-customs@v0.1.0  # pin to a commit SHA in production
+        id: customs
+      - uses: github/codeql-action/upload-sarif@v3
+        if: always()
+        with:
+          sarif_file: customs.sarif

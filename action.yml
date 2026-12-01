@@ -1,0 +1,125 @@
+name: Shipshape Customs
+description: Blocks AI-hallucinated imports, fresh malicious releases, new install hooks and unpinned actions in every PR. JS/TS + Python.
+author: Michael Kelly
+branding:
+  icon: shield
+  color: blue
+
+inputs:
+  base:
+    description: Base ref to diff against. Defaults to the PR's base branch; empty on push events means a full scan of direct dependencies.
+    required: false
+    default: ""
+  config:
+    description: Path to the config file.
+    required: false
+    default: .customs.yml
+  fail-on:
+    description: Fail the job on "block" (default) or "warn" findings. Overrides fail_on in the config.
+    required: false
+    default: ""
+  agent:
+    description: AI agent mode - auto (detect from PR author and commit trailers), true or false.
+    required: false
+    default: auto
+  comment:
+    description: Post or update a PR comment with the findings.
+    required: false
+    default: "true"
+  sarif:
+    description: Where to write the SARIF report (upload it with github/codeql-action/upload-sarif). Empty to skip.
+    required: false
+    default: customs.sarif
+  github-token:
+    description: Token used to post the PR comment.
+    required: false
+    default: ${{ github.token }}
+  go-version:
+    description: Go version used to build Customs.
+    required: false
+    default: "1.24"
+
+outputs:
+  blocks:
+    description: Number of blocking findings.
+    value: ${{ steps.scan.outputs.blocks }}
+  warnings:
+    description: Number of warnings.
+    value: ${{ steps.scan.outputs.warnings }}
+  failed:
+    description: "true" when the check failed.
+    value: ${{ steps.scan.outputs.failed }}
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-go@v5
+      with:
+        go-version: ${{ inputs.go-version }}
+        cache: false
+
+    - name: Build Customs
+      shell: bash
+      run: |
+        cd "$GITHUB_ACTION_PATH"
+        go build -trimpath -ldflags "-s -w" -o "$RUNNER_TEMP/customs" ./cmd/customs
+
+    - name: Restore registry cache
+      uses: actions/cache@v4
+      with:
+        path: ${{ runner.temp }}/customs-cache
+        key: customs-cache-${{ github.run_id }}
+        restore-keys: customs-cache-
+
+    - name: Scan
+      id: scan
+      shell: bash
+      env:
+        INPUT_BASE: ${{ inputs.base }}
+        INPUT_CONFIG: ${{ inputs.config }}
+        INPUT_FAIL_ON: ${{ inputs.fail-on }}
+        INPUT_AGENT: ${{ inputs.agent }}
+        INPUT_SARIF: ${{ inputs.sarif }}
+        PR_BASE_REF: ${{ github.base_ref }}
+        CUSTOMS_PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+      run: |
+        base="$INPUT_BASE"
+        if [ -z "$base" ] && [ -n "$PR_BASE_REF" ]; then
+          base="origin/$PR_BASE_REF"
+          git fetch --no-tags --quiet origin "+refs/heads/$PR_BASE_REF:refs/remotes/origin/$PR_BASE_REF" || true
+        fi
+        args=(scan --config "$INPUT_CONFIG" --agent "$INPUT_AGENT" --markdown "$RUNNER_TEMP/customs.md" --github-output --no-color)
+        [ -n "$base" ] && args+=(--base "$base")
+        [ -n "$INPUT_FAIL_ON" ] && args+=(--fail-on "$INPUT_FAIL_ON")
+        [ -n "$INPUT_SARIF" ] && args+=(--sarif "$INPUT_SARIF")
+        set +e
+        "$RUNNER_TEMP/customs" "${args[@]}"
+        code=$?
+        set -e
+        echo "exit-code=$code" >> "$GITHUB_OUTPUT"
+        if [ -f "$RUNNER_TEMP/customs.md" ]; then cat "$RUNNER_TEMP/customs.md" >> "$GITHUB_STEP_SUMMARY"; fi
+        if [ "$code" -gt 1 ]; then exit "$code"; fi
+
+    - name: Comment on the pull request
+      if: inputs.comment == 'true' && github.event.pull_request.number != ''
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        PR: ${{ github.event.pull_request.number }}
+        REPO: ${{ github.repository }}
+      run: |
+        body="$RUNNER_TEMP/customs.md"
+        [ -f "$body" ] || exit 0
+        id=$(gh api "repos/$REPO/issues/$PR/comments" --paginate \
+          --jq '[.[] | select(.body | startswith("<!-- shipshape-customs -->"))][0].id // empty' 2>/dev/null || true)
+        if [ -n "$id" ]; then
+          gh api -X PATCH "repos/$REPO/issues/comments/$id" -F "body=@$body" >/dev/null || echo "::warning::Could not update the PR comment (fork PRs have a read-only token)."
+        else
+          gh api -X POST "repos/$REPO/issues/$PR/comments" -F "body=@$body" >/dev/null || echo "::warning::Could not post a PR comment (fork PRs have a read-only token)."
+        fi
+
+    - name: Result
+      shell: bash
+      env:
+        CODE: ${{ steps.scan.outputs.exit-code }}
+      run: exit "${CODE:-0}"

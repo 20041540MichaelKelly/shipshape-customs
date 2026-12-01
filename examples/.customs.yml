@@ -1,0 +1,51 @@
+# Shipshape Customs configuration. Every key is optional.
+
+# Hold package versions younger than this many hours (CUS201).
+cooldown_hours: 72
+
+# A dependency first published fewer than this many days ago counts as new (CUS202).
+newcomer_days: 30
+
+# Fewer weekly downloads than this counts as unpopular (CUS202).
+min_weekly_downloads: 500
+
+# Fail the job on "block" findings (default) or also on "warn".
+fail_on: block
+
+# true: unpinned actions, write-all permissions and unexpected package hosts block.
+strict: false
+
+# Raise every finding one level when an AI agent wrote the PR.
+agent_mode: true
+
+# Action owners trusted without SHA pinning.
+trusted_action_owners: [actions, github]
+
+# Names that must only come from your private registry (CUS206).
+internal_scopes:
+  - "@acme"
+internal_prefixes:
+  - acme-
+
+# Hosts lockfiles may download from (CUS405).
+allowed_registries:
+  - registry.npmjs.org
+  - registry.yarnpkg.com
+  - files.pythonhosted.org
+  - pypi.org
+  - npm.acme.internal
+
+# Paths the import scanner skips.
+ignore_paths:
+  - node_modules/
+  - vendor/
+  - .venv/
+  - dist/
+  - build/
+
+# Exceptions. Every entry should expire.
+allow:
+  - package: npm:left-pad
+    rule: CUS201
+    until: 2027-01-31
+    reason: reviewed the release diff

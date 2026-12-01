@@ -1,0 +1,33 @@
+{
+  "_comment": "Simulated registry data for the demo and tests. 'fetchwell', 'next-auth-session-helper' and 'some-org/setup-pdf' are fictional.",
+  "packages": {
+    "npm:fetchwell": {
+      "exists": true, "created": "2019-04-02T09:00:00Z", "weekly_downloads": 4800000, "maintainers": 4,
+      "repo": "https://github.com/example/fetchwell",
+      "versions": {
+        "2.4.1": {"published": "2026-01-20T12:00:00Z"},
+        "2.5.0": {"published": "2026-03-31T10:00:00Z", "install_scripts": ["postinstall: node setup_bun.js"]}
+      }
+    },
+    "npm:next-auth": {
+      "exists": true, "created": "2020-05-01T00:00:00Z", "weekly_downloads": 1500000, "maintainers": 3,
+      "repo": "https://github.com/nextauthjs/next-auth",
+      "versions": {"4.24.10": {"published": "2024-10-01T00:00:00Z"}}
+    },
+    "npm:react": {
+      "exists": true, "created": "2011-10-26T00:00:00Z", "weekly_downloads": 30000000, "maintainers": 2,
+      "repo": "https://github.com/facebook/react",
+      "versions": {"18.3.1": {"published": "2024-04-26T00:00:00Z"}}
+    },
+    "npm:next-auth-session-helper": {
+      "exists": true, "created": "2026-03-28T08:00:00Z", "weekly_downloads": 22, "maintainers": 1,
+      "versions": {"0.0.3": {"published": "2026-03-28T08:00:00Z"}}
+    },
+    "pypi:fastapi": {
+      "exists": true, "created": "2018-12-05T00:00:00Z", "weekly_downloads": 9000000,
+      "repo": "https://github.com/fastapi/fastapi",
+      "versions": {"0.115.0": {"published": "2024-09-17T00:00:00Z"}}
+    }
+  },
+  "advisories": {}
+}
