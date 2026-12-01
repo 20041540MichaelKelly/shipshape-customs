@@ -12,6 +12,8 @@ It runs entirely inside your CI job as one GitHub Action step. There is no serve
 - uses: 20041540MichaelKelly/shipshape-customs@v0.1.0
 ```
 
+▶ **[Watch the 50-second demo](docs/demo.mp4)**
+
 [![CI](https://github.com/20041540MichaelKelly/shipshape-customs/actions/workflows/ci.yml/badge.svg)](https://github.com/20041540MichaelKelly/shipshape-customs/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
