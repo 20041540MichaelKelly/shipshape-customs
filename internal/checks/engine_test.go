@@ -305,3 +305,26 @@ func TestLookalike(t *testing.T) {
 		t.Errorf("combo detection: %q %q", m, k)
 	}
 }
+
+// An import that never runs cannot fail, but a made-up name is still a trap for
+// whoever installs it.
+func TestTypeOnlyImportsNeedNoDeclaration(t *testing.T) {
+	run := func(ims ...model.Import) string {
+		reg := &registry.Fake{Packages: map[string]*registry.Package{"pypi:typing-extensions": established(map[string]registry.Version{"4.0": {Published: ago(400 * day)}})}}
+		return rulesOf(engine(reg).Run(context.Background(), Input{Declared: map[string]map[string]bool{}, Manifests: map[string]bool{model.PyPI: true}, Imports: ims}))
+	}
+	te := model.Import{Ecosystem: model.PyPI, Module: "typing_extensions", Package: "typing-extensions", File: "a.py", Line: 3, TypeOnly: true}
+	if got := run(te); got != "" {
+		t.Errorf("complained about an import that never runs: %s", got)
+	}
+	real := te
+	real.TypeOnly, real.Line = false, 9
+	if got := run(te, real); got != "CUS101:warn" {
+		t.Errorf("one that does run: got %q", got)
+	}
+	made := te
+	made.Module, made.Package = "made_up_kit", "made-up-kit"
+	if got := run(made); got != "CUS102:warn" {
+		t.Errorf("a made-up name: got %q", got)
+	}
+}

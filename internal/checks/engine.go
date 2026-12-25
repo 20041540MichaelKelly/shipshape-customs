@@ -494,6 +494,9 @@ func (r *run) importChecks() {
 		}
 		k := im.Ecosystem + ":" + r.in.Normalize(im.Ecosystem, im.Package)
 		if g, ok := groups[k]; ok {
+			if g.first.TypeOnly && !im.TypeOnly { // the one that runs is the one that matters
+				g.first = im
+			}
 			g.count++
 			continue
 		}
@@ -513,7 +516,7 @@ func (r *run) importChecks() {
 			continue
 		}
 		if r.inLock(eco, pkg) {
-			if r.in.Manifests[eco] {
+			if r.in.Manifests[eco] && !im.TypeOnly {
 				r.add(model.Finding{Rule: "CUS101", Severity: model.Warn, Package: eco + ":" + pkg, File: im.File, Line: im.Line,
 					Title:  fmt.Sprintf("%s is imported but not declared%s", pkg, more),
 					Detail: "It is only installed because another dependency pulls it in, so its version can change or vanish without anyone noticing.",
@@ -540,7 +543,7 @@ func (r *run) importChecks() {
 			continue
 		}
 		blocked := r.newcomer(model.Package{Ecosystem: eco, Name: pkg}, info, registry.Version{}, im.File, im.Line)
-		if !blocked && r.in.Manifests[eco] {
+		if !blocked && r.in.Manifests[eco] && !im.TypeOnly {
 			r.add(model.Finding{Rule: "CUS101", Severity: model.Warn, Package: eco + ":" + pkg, File: im.File, Line: im.Line,
 				Title:  fmt.Sprintf("%s is imported but not installed or declared%s", pkg, more),
 				Detail: "The package exists, but nothing in this repo installs it, so the code will fail or pick up whatever version is lying around.",

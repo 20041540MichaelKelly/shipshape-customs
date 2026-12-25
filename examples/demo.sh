@@ -8,6 +8,7 @@ set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 root="$(cd "$here/.." && pwd)"
 customs="${CUSTOMS:-$root/customs}"
+case "$customs" in /*) ;; *) customs="$PWD/$customs" ;; esac # it moves to another folder below
 [ -x "$customs" ] || (cd "$root" && go build -o customs ./cmd/customs)
 
 repo="$(mktemp -d)"

@@ -105,6 +105,7 @@ type Import struct {
 	Line      int
 	Computed  bool // require(variable), import(expr), importlib.import_module(var)
 	URL       bool // import from https://...
+	TypeOnly  bool // read by type checkers and never run, e.g. under "if TYPE_CHECKING:"
 }
 
 // Finding is one result reported to the user.
