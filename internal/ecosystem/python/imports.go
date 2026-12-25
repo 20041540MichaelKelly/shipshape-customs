@@ -13,9 +13,10 @@ func (Adapter) IsSource(p string) bool {
 }
 
 var (
-	reImport     = regexp.MustCompile(`^\s*import\s+(.+)$`)
-	reFrom       = regexp.MustCompile(`^\s*from\s+([A-Za-z_][\w.]*)\s+import\b`)
+	reImport     = regexp.MustCompile(`^\s*(?:lazy\s+)?import\s+(.+)$`) // lazy: new in Python 3.15
+	reFrom       = regexp.MustCompile(`^\s*(?:lazy\s+)?from\s+([A-Za-z_][\w.]*)\s+import\b`)
 	reTypeGuard  = regexp.MustCompile(`^(\s*)if\s+(?:\w+\.)*TYPE_CHECKING\s*:`)
+	reOneLine    = regexp.MustCompile(`^\s*(?:(?:try|else|finally)\s*|(?:if|elif|while|for|with|except|def|class|async)\b.*):\s*((?:lazy\s+)?(?:import|from)\s.*)$`)
 	reDunder     = regexp.MustCompile(`\b__import__\s*\(\s*([^,)]+)`)
 	reImportlib  = regexp.MustCompile(`\bimportlib\.import_module\s*\(\s*([^,)]+)`)
 	reStrLiteral = regexp.MustCompile(`^(?:[rRbBuU]{0,2})(['"])([A-Za-z_][\w.]*)['"]$`)
@@ -25,13 +26,15 @@ var (
 func (a Adapter) ParseImports(p string, data []byte, local map[string]bool) []model.Import {
 	lines := sourceLines(p, data)
 	var out []model.Import
+	listed := a.listed(string(data))
 	guard := -1 // how far an open "if TYPE_CHECKING:" is indented
 	add := func(module string, line int) {
 		top := strings.Split(module, ".")[0]
 		if top == "" || top == "__future__" || stdlib[top] || local[top] || local[strings.ToLower(top)] {
 			return
 		}
-		out = append(out, model.Import{Ecosystem: model.PyPI, Module: module, Package: PackageFor(top), File: p, Line: line, TypeOnly: guard >= 0})
+		pkg := PackageFor(top)
+		out = append(out, model.Import{Ecosystem: model.PyPI, Module: module, Package: pkg, File: p, Line: line, TypeOnly: guard >= 0, Listed: listed[a.Normalize(pkg)]})
 	}
 	inDoc := ""
 	for i, raw := range lines {
@@ -60,14 +63,19 @@ func (a Adapter) ParseImports(p string, data []byte, local map[string]bool) []mo
 		if m := reTypeGuard.FindStringSubmatch(code); m != nil && guard < 0 {
 			guard = len(m[1])
 		}
-		if m := reFrom.FindStringSubmatch(code); m != nil {
-			add(m[1], n)
-		} else if m := reImport.FindStringSubmatch(code); m != nil {
-			for _, part := range strings.Split(m[1], ",") {
-				mod := strings.TrimSpace(strings.Split(strings.TrimSpace(part), " as ")[0])
-				mod = strings.Trim(mod, "() \\")
-				if mod != "" {
-					add(mod, n)
+		for _, s := range statements(code) {
+			if m := reOneLine.FindStringSubmatch(s); m != nil {
+				s = m[1]
+			}
+			if m := reFrom.FindStringSubmatch(s); m != nil {
+				add(m[1], n)
+			} else if m := reImport.FindStringSubmatch(s); m != nil {
+				for _, part := range strings.Split(m[1], ",") {
+					mod := strings.TrimSpace(strings.Split(strings.TrimSpace(part), " as ")[0])
+					mod = strings.Trim(mod, "() \\")
+					if mod != "" {
+						add(mod, n)
+					}
 				}
 			}
 		}
@@ -80,6 +88,31 @@ func (a Adapter) ParseImports(p string, data []byte, local map[string]bool) []mo
 					out = append(out, model.Import{Ecosystem: model.PyPI, Module: arg, File: p, Line: n, Computed: true})
 				}
 			}
+		}
+	}
+	return out
+}
+
+var (
+	reScript = regexp.MustCompile(`(?m)^# /// script[ \t]*\r?\n((?:#(?: .*)?\r?\n)*?)# ///[ \t]*\r?$`)
+	reNeeds  = regexp.MustCompile(`(?s)(?:^|\n)dependencies\s*=\s*\[(.*?)\n?\]\s*(?:\n|$)`)
+)
+
+// listed returns the packages a script says it needs in a comment at its top
+// (PEP 723). uv, pipx and others install them when they run it.
+func (a Adapter) listed(src string) map[string]bool {
+	out := map[string]bool{}
+	m := reScript.FindStringSubmatch(src)
+	if m == nil {
+		return out
+	}
+	var toml []string
+	for _, l := range strings.Split(m[1], "\n") {
+		toml = append(toml, strings.TrimPrefix(strings.TrimPrefix(strings.TrimRight(l, "\r"), "#"), " "))
+	}
+	if d := reNeeds.FindStringSubmatch(strings.Join(toml, "\n")); d != nil {
+		for _, q := range depString.FindAllStringSubmatch(d[1], -1) {
+			out[a.Normalize(first(q[1], q[2]))] = true
 		}
 	}
 	return out
@@ -120,6 +153,27 @@ func sourceLines(p string, data []byte) []string {
 		}
 	}
 	return lines
+}
+
+// statements splits a line at the semicolons that are not inside a string.
+func statements(s string) (out []string) {
+	from, in := 0, byte(0)
+	for i := 0; i < len(s); i++ {
+		switch c := s[i]; {
+		case in != 0 && c == '\\':
+			i++
+		case in != 0:
+			if c == in {
+				in = 0
+			}
+		case c == '\'' || c == '"':
+			in = c
+		case c == ';':
+			out = append(out, s[from:i])
+			from = i + 1
+		}
+	}
+	return append(out, s[from:])
 }
 
 func stripPyComment(s string) string {
@@ -193,9 +247,9 @@ var moduleToPackage = map[string]string{
 	"charset_normalizer": "charset-normalizer", "email_validator": "email-validator",
 }
 
-// stdlib is sys.stdlib_module_names for Python 3.13 (public names) plus modules
-// removed in 3.12/3.13 that older code still imports.
-var stdlib = toSet(`abc antigravity argparse array ast asyncio atexit base64 bdb binascii bisect builtins bz2 cProfile
+// stdlib is sys.stdlib_module_names for Python 3.13 (public names), the modules
+// new in 3.14 and 3.15, and those removed in 3.12/3.13 that older code still imports.
+var stdlib = toSet(`annotationlib compression profiling abc antigravity argparse array ast asyncio atexit base64 bdb binascii bisect builtins bz2 cProfile
 calendar cmath cmd code codecs codeop collections colorsys compileall concurrent configparser contextlib contextvars
 copy copyreg csv ctypes curses dataclasses datetime dbm decimal difflib dis doctest email encodings ensurepip enum
 errno faulthandler fcntl filecmp fileinput fnmatch fractions ftplib functools gc genericpath getopt getpass gettext

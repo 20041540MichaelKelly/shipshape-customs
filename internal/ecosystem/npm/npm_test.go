@@ -276,3 +276,20 @@ func TestPackageOf(t *testing.T) {
 		}
 	}
 }
+
+// Built files leave out every space they can, and a module can make its own require.
+func TestImportsInTightSpaces(t *testing.T) {
+	src := `import{a}from'one';import*as b from"two";import"three";export{c}from'four';export*from'five'
+import { createRequire } from 'node:module'; const r = createRequire(import.meta.url)
+r('six'); createRequire(import.meta.url)("seven"); order('not-this'); other.r('nor-this')
+const importance = 'nothing'; exporter = "nothing-either"
+`
+	var got []string
+	for _, im := range (Adapter{}).ParseImports("a.mjs", []byte(src), nil) {
+		got = append(got, im.Package)
+	}
+	sort.Strings(got)
+	if want := "five four one seven six three two"; strings.Join(got, " ") != want {
+		t.Errorf("got %v, want %s", got, want)
+	}
+}

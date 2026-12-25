@@ -58,7 +58,7 @@ func TestEndToEnd(t *testing.T) {
 	write(t, dir, "package-lock.json", strings.ReplaceAll(lockTmpl, "FW", "2.4.1"))
 	write(t, dir, "app/page.tsx", "import React from 'react'\n")
 	write(t, dir, "api/requirements.txt", "fastapi==0.115.0\n")
-	write(t, dir, "api/main.py", "import fastapi\n")
+	write(t, dir, "api/main.py", "import fastapi\nimport gone\n")
 	write(t, dir, ".github/workflows/ci.yml", "jobs:\n  t:\n    steps:\n      - uses: actions/checkout@v4\n")
 	git(t, dir, "add", ".")
 	git(t, dir, "commit", "-q", "-m", "base")
@@ -67,6 +67,7 @@ func TestEndToEnd(t *testing.T) {
 	// The PR (written by an AI agent).
 	write(t, dir, "package-lock.json", strings.ReplaceAll(lockTmpl, "FW", "2.5.0"))
 	write(t, dir, "app/lib/session.ts", "import { getServerSession } from 'next-auth'\nimport { refresh } from 'next-auth-session-helper'\n")
+	write(t, dir, "api/main.py", "import fastapi\n\nimport gone\nimport fresh\n")
 	write(t, dir, "api/invoices.py", "from fastpdf_render import render\nimport fastapi\n")
 	write(t, dir, ".github/workflows/ci.yml", "jobs:\n  t:\n    steps:\n      - uses: actions/checkout@v4\n      - uses: some-org/setup-pdf@v2\n")
 	git(t, dir, "add", ".")
@@ -84,7 +85,15 @@ func TestEndToEnd(t *testing.T) {
 	if !sum.Agent || sum.Upgraded != 1 || sum.Added != 0 {
 		t.Fatalf("summary: %+v", sum)
 	}
-	if len(in.Workflows) != 1 || sum.SourceFiles != 2 {
+	for _, im := range in.Imports {
+		if want := im.Module == "fastapi" && im.File == "api/main.py" || im.Module == "gone"; im.Old != want {
+			t.Errorf("%+v: was it there before? want %v", im, want)
+		}
+	}
+	if !in.BaseDeclared[model.PyPI]["fastapi"] {
+		t.Errorf("declared before: %v", in.BaseDeclared)
+	}
+	if len(in.Workflows) != 1 || sum.SourceFiles != 3 {
 		t.Fatalf("changed files: workflows=%d sources=%d", len(in.Workflows), sum.SourceFiles)
 	}
 
@@ -98,7 +107,7 @@ func TestEndToEnd(t *testing.T) {
 
 	got := map[string]model.Severity{}
 	for _, f := range fs {
-		got[f.Rule] = f.Severity
+		got[f.Rule] = max(got[f.Rule], f.Severity)
 	}
 	// Agent mode raises everything one level, so warnings become blocks.
 	want := map[string]model.Severity{"CUS201": model.Block, "CUS301": model.Block, "CUS202": model.Block, "CUS102": model.Block, "CUS401": model.Block}

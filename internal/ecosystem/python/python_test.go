@@ -183,6 +183,30 @@ x = "import fake_in_string"
 	}
 }
 
+// An import can share its line with other code, and Python 3.15 lets it be lazy.
+func TestImportsWithinALine(t *testing.T) {
+	src := []byte(`import os; import one
+x = "a; import not_this"; import two
+try: import three
+except ImportError: from four import y
+if sys.version_info >= (3, 14): import annotationlib
+lazy import five, compression.zstd
+lazy from six_seven import z
+lazy = {"import": 1}
+from profiling import sampling
+if TYPE_CHECKING: import eight
+def f(): import nine; return nine
+`)
+	var got []string
+	for _, im := range (Adapter{}).ParseImports("a.py", src, nil) {
+		got = append(got, im.Module)
+		if im.TypeOnly != (im.Module == "eight") {
+			t.Errorf("%+v", im)
+		}
+	}
+	eq(t, got, []string{"one", "two", "three", "four", "five", "six_seven", "eight", "nine"})
+}
+
 func TestNotebookImports(t *testing.T) {
 	nb := []byte(`{"cells": [
   {"cell_type": "markdown", "source": ["import not_code\n"]},
@@ -232,6 +256,22 @@ class A:
 	for k, v := range want {
 		if got[k] != v {
 			t.Errorf("%s: type only %v, want %v", k, got[k], v)
+		}
+	}
+}
+
+func TestScriptsThatListTheirPackages(t *testing.T) {
+	src := "#!/usr/bin/env python3\n# /// script\n# requires-python = \">=3.11\"\n# dependencies = [\n#   \"Pydantic>=2.7\",\n#   'uvicorn[standard]',\n# ]\n#\n# [tool.uv]\n# x = [\"rich\"]\n# ///\nimport pydantic, uvicorn, rich\n"
+	got := map[string]bool{}
+	for _, im := range (Adapter{}).ParseImports("run.py", []byte(src), nil) {
+		got[im.Package] = im.Listed
+	}
+	if !got["pydantic"] || !got["uvicorn"] || got["rich"] || len(got) != 3 {
+		t.Errorf("%v", got)
+	}
+	for _, im := range (Adapter{}).ParseImports("run.py", []byte("x = 1\nimport pydantic\n"), nil) {
+		if im.Listed {
+			t.Error("nothing lists it")
 		}
 	}
 }

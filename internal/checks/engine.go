@@ -23,16 +23,17 @@ type Workflow struct {
 
 // Input is everything the engine needs, already extracted from the repo.
 type Input struct {
-	Changes     []model.Change
-	BasePkgs    []model.Package
-	HeadPkgs    []model.Package
-	Imports     []model.Import             // imports found in changed source files
-	Declared    map[string]map[string]bool // ecosystem -> normalised names declared by manifests
-	Manifests   map[string]bool            // ecosystem -> repo has at least one manifest
-	Workflows   []Workflow
-	Normalize   func(eco, name string) string
-	Agent       bool
-	AgentReason string
+	Changes      []model.Change
+	BasePkgs     []model.Package
+	HeadPkgs     []model.Package
+	Imports      []model.Import             // imports found in changed source files
+	Declared     map[string]map[string]bool // ecosystem -> normalised names declared by manifests
+	BaseDeclared map[string]map[string]bool // the same, before the change
+	Manifests    map[string]bool            // ecosystem -> repo has at least one manifest
+	Workflows    []Workflow
+	Normalize    func(eco, name string) string
+	Agent        bool
+	AgentReason  string
 }
 
 // Engine runs the checks.
@@ -133,9 +134,18 @@ func (r *run) declared(eco, name string) bool {
 	return d != nil && d[r.in.Normalize(eco, name)]
 }
 
-func (r *run) inLock(eco, name string) bool {
+// already reports an import that had no package behind it before this change
+// either. It is worth fixing, but not this change's doing.
+func (r *run) already(im model.Import) bool {
+	n := r.in.Normalize(im.Ecosystem, im.Package)
+	return im.Old && !r.in.BaseDeclared[im.Ecosystem][n] && !r.holds(r.in.BasePkgs, im.Ecosystem, n)
+}
+
+func (r *run) inLock(eco, name string) bool { return r.holds(r.in.HeadPkgs, eco, name) }
+
+func (r *run) holds(pkgs []model.Package, eco, name string) bool {
 	n := r.in.Normalize(eco, name)
-	for _, p := range r.in.HeadPkgs {
+	for _, p := range pkgs {
 		if p.Ecosystem == eco && r.in.Normalize(eco, p.Name) == n {
 			return true
 		}
@@ -476,6 +486,8 @@ func (r *run) importChecks() {
 	var order []string
 	for _, im := range r.in.Imports {
 		switch {
+		case im.Old && (im.URL || im.Computed):
+			continue
 		case im.URL:
 			r.add(model.Finding{Rule: "CUS104", Severity: model.Warn, File: im.File, Line: im.Line,
 				Title:  "Import from a URL: " + truncate(im.Module, 100),
@@ -494,7 +506,7 @@ func (r *run) importChecks() {
 		}
 		k := im.Ecosystem + ":" + r.in.Normalize(im.Ecosystem, im.Package)
 		if g, ok := groups[k]; ok {
-			if g.first.TypeOnly && !im.TypeOnly { // the one that runs is the one that matters
+			if (g.first.TypeOnly || g.first.Listed || r.already(g.first)) && !(im.TypeOnly || im.Listed || r.already(im)) { // the one that runs, and is new, is the one that matters
 				g.first = im
 			}
 			g.count++
@@ -515,8 +527,9 @@ func (r *run) importChecks() {
 		if r.declared(eco, pkg) {
 			continue
 		}
+		settled := im.TypeOnly || im.Listed || r.already(im) // nothing for this change to declare
 		if r.inLock(eco, pkg) {
-			if r.in.Manifests[eco] && !im.TypeOnly {
+			if r.in.Manifests[eco] && !settled {
 				r.add(model.Finding{Rule: "CUS101", Severity: model.Warn, Package: eco + ":" + pkg, File: im.File, Line: im.Line,
 					Title:  fmt.Sprintf("%s is imported but not declared%s", pkg, more),
 					Detail: "It is only installed because another dependency pulls it in, so its version can change or vanish without anyone noticing.",
@@ -536,6 +549,9 @@ func (r *run) importChecks() {
 				sev = model.Warn
 				detail = fmt.Sprintf("No PyPI project is called %q, and it is not a known import name. If an AI wrote this import, the package may not exist; if it does, it is published under another name.", pkg)
 			}
+			if r.already(im) {
+				sev, detail = sev.Lower(), detail+" It was imported before this change too."
+			}
 			r.add(model.Finding{Rule: "CUS102", Severity: sev, Package: eco + ":" + pkg, File: im.File, Line: im.Line,
 				Title:  fmt.Sprintf("Import of a package that does not exist: %s%s", im.Module, more),
 				Detail: detail,
@@ -543,7 +559,7 @@ func (r *run) importChecks() {
 			continue
 		}
 		blocked := r.newcomer(model.Package{Ecosystem: eco, Name: pkg}, info, registry.Version{}, im.File, im.Line)
-		if !blocked && r.in.Manifests[eco] && !im.TypeOnly {
+		if !blocked && r.in.Manifests[eco] && !settled {
 			r.add(model.Finding{Rule: "CUS101", Severity: model.Warn, Package: eco + ":" + pkg, File: im.File, Line: im.Line,
 				Title:  fmt.Sprintf("%s is imported but not installed or declared%s", pkg, more),
 				Detail: "The package exists, but nothing in this repo installs it, so the code will fail or pick up whatever version is lying around.",
