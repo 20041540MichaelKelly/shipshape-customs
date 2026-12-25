@@ -27,6 +27,9 @@ func (s Severity) String() string {
 	}
 }
 
+// Lower is one step less severe.
+func (s Severity) Lower() Severity { return max(s-1, Info) }
+
 // ParseSeverity turns "block", "warn" or "info" into a Severity.
 func ParseSeverity(s string) (Severity, error) {
 	switch strings.ToLower(strings.TrimSpace(s)) {
@@ -106,6 +109,8 @@ type Import struct {
 	Computed  bool // require(variable), import(expr), importlib.import_module(var)
 	URL       bool // import from https://...
 	TypeOnly  bool // read by type checkers and never run, e.g. under "if TYPE_CHECKING:"
+	Listed    bool // the script itself lists the package, in a "# /// script" block (PEP 723)
+	Old       bool // the same file had it before this change
 }
 
 // Finding is one result reported to the user.

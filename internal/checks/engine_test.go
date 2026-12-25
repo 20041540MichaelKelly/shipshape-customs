@@ -328,3 +328,41 @@ func TestTypeOnlyImportsNeedNoDeclaration(t *testing.T) {
 		t.Errorf("a made-up name: got %q", got)
 	}
 }
+
+// What was missing before the change is not the change's doing, unless the
+// change is what took the package away.
+func TestImportsThatWereThereBefore(t *testing.T) {
+	run := func(was map[string]bool, ims ...model.Import) string {
+		reg := &registry.Fake{Packages: map[string]*registry.Package{"npm:lodash": established(map[string]registry.Version{"4.0.0": {Published: ago(400 * day)}})}}
+		return rulesOf(engine(reg).Run(context.Background(), Input{Declared: map[string]map[string]bool{}, BaseDeclared: map[string]map[string]bool{model.NPM: was}, Manifests: map[string]bool{model.NPM: true}, Imports: ims}))
+	}
+	old := model.Import{Ecosystem: model.NPM, Module: "lodash", Package: "lodash", File: "a.js", Line: 3, Old: true}
+	if got := run(nil, old); got != "" {
+		t.Errorf("blamed for an old import: %s", got)
+	}
+	if got := run(map[string]bool{"lodash": true}, old); got != "CUS101:warn" {
+		t.Errorf("the change removed the package: got %q", got)
+	}
+	fresh := old
+	fresh.Old, fresh.File = false, "b.js"
+	if got := run(nil, old, fresh); got != "CUS101:warn" {
+		t.Errorf("a new file imports it too: got %q", got)
+	}
+	listed := fresh
+	listed.Listed = true
+	if got := run(nil, listed); got != "" {
+		t.Errorf("the script lists it: %s", got)
+	}
+	made := old
+	made.Module, made.Package = "made-up-kit", "made-up-kit"
+	if got := run(nil, made); got != "CUS102:warn" {
+		t.Errorf("an old import of nothing: got %q", got)
+	}
+	made.Old, made.Listed = false, true
+	if got := run(nil, made); got != "CUS102:block" {
+		t.Errorf("listed, but does not exist: got %q", got)
+	}
+	if got := run(nil, model.Import{Ecosystem: model.NPM, Module: "x+1", Computed: true, Old: true}); got != "" {
+		t.Errorf("an old computed import: %s", got)
+	}
+}

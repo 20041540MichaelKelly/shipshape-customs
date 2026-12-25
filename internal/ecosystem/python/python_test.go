@@ -259,3 +259,19 @@ class A:
 		}
 	}
 }
+
+func TestScriptsThatListTheirPackages(t *testing.T) {
+	src := "#!/usr/bin/env python3\n# /// script\n# requires-python = \">=3.11\"\n# dependencies = [\n#   \"Pydantic>=2.7\",\n#   'uvicorn[standard]',\n# ]\n#\n# [tool.uv]\n# x = [\"rich\"]\n# ///\nimport pydantic, uvicorn, rich\n"
+	got := map[string]bool{}
+	for _, im := range (Adapter{}).ParseImports("run.py", []byte(src), nil) {
+		got[im.Package] = im.Listed
+	}
+	if !got["pydantic"] || !got["uvicorn"] || got["rich"] || len(got) != 3 {
+		t.Errorf("%v", got)
+	}
+	for _, im := range (Adapter{}).ParseImports("run.py", []byte("x = 1\nimport pydantic\n"), nil) {
+		if im.Listed {
+			t.Error("nothing lists it")
+		}
+	}
+}

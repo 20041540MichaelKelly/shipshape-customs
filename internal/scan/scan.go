@@ -45,8 +45,9 @@ func Build(repo *gitsrc.Repo, cfg config.Config, agentFlag string) (checks.Input
 	}
 	sum := Summary{Base: repo.BaseRef}
 	in := checks.Input{
-		Declared:  map[string]map[string]bool{},
-		Manifests: map[string]bool{},
+		Declared:     map[string]map[string]bool{},
+		BaseDeclared: map[string]map[string]bool{},
+		Manifests:    map[string]bool{},
 		Normalize: func(eco, n string) string {
 			if a, ok := byName[eco]; ok {
 				return a.Normalize(n)
@@ -90,6 +91,18 @@ func Build(repo *gitsrc.Repo, cfg config.Config, agentFlag string) (checks.Input
 			}
 			for _, n := range own {
 				ownNames[eco][n] = true
+			}
+		}
+		in.BaseDeclared[eco] = map[string]bool{}
+		for _, f := range baseFiles {
+			if !a.IsManifest(f) || gitsrc.Ignored(f, structural) {
+				continue
+			}
+			if data, _ := repo.ReadBase(f); data != nil {
+				names, _, _ := a.ParseManifest(f, data)
+				for _, n := range names {
+					in.BaseDeclared[eco][n] = true
+				}
 			}
 		}
 
@@ -173,7 +186,17 @@ func Build(repo *gitsrc.Repo, cfg config.Config, agentFlag string) (checks.Input
 				continue
 			}
 			sum.SourceFiles++
-			in.Imports = append(in.Imports, a.ParseImports(f, data, local[a.Name()])...)
+			found := a.ParseImports(f, data, local[a.Name()])
+			if before, _ := repo.ReadBase(f); before != nil {
+				had := map[string]bool{}
+				for _, im := range a.ParseImports(f, before, local[a.Name()]) {
+					had[im.Module] = true
+				}
+				for i := range found {
+					found[i].Old = had[found[i].Module]
+				}
+			}
+			in.Imports = append(in.Imports, found...)
 		}
 	}
 

@@ -26,13 +26,15 @@ var (
 func (a Adapter) ParseImports(p string, data []byte, local map[string]bool) []model.Import {
 	lines := sourceLines(p, data)
 	var out []model.Import
+	listed := a.listed(string(data))
 	guard := -1 // how far an open "if TYPE_CHECKING:" is indented
 	add := func(module string, line int) {
 		top := strings.Split(module, ".")[0]
 		if top == "" || top == "__future__" || stdlib[top] || local[top] || local[strings.ToLower(top)] {
 			return
 		}
-		out = append(out, model.Import{Ecosystem: model.PyPI, Module: module, Package: PackageFor(top), File: p, Line: line, TypeOnly: guard >= 0})
+		pkg := PackageFor(top)
+		out = append(out, model.Import{Ecosystem: model.PyPI, Module: module, Package: pkg, File: p, Line: line, TypeOnly: guard >= 0, Listed: listed[a.Normalize(pkg)]})
 	}
 	inDoc := ""
 	for i, raw := range lines {
@@ -86,6 +88,31 @@ func (a Adapter) ParseImports(p string, data []byte, local map[string]bool) []mo
 					out = append(out, model.Import{Ecosystem: model.PyPI, Module: arg, File: p, Line: n, Computed: true})
 				}
 			}
+		}
+	}
+	return out
+}
+
+var (
+	reScript = regexp.MustCompile(`(?m)^# /// script[ \t]*\r?\n((?:#(?: .*)?\r?\n)*?)# ///[ \t]*\r?$`)
+	reNeeds  = regexp.MustCompile(`(?s)(?:^|\n)dependencies\s*=\s*\[(.*?)\n?\]\s*(?:\n|$)`)
+)
+
+// listed returns the packages a script says it needs in a comment at its top
+// (PEP 723). uv, pipx and others install them when they run it.
+func (a Adapter) listed(src string) map[string]bool {
+	out := map[string]bool{}
+	m := reScript.FindStringSubmatch(src)
+	if m == nil {
+		return out
+	}
+	var toml []string
+	for _, l := range strings.Split(m[1], "\n") {
+		toml = append(toml, strings.TrimPrefix(strings.TrimPrefix(strings.TrimRight(l, "\r"), "#"), " "))
+	}
+	if d := reNeeds.FindStringSubmatch(strings.Join(toml, "\n")); d != nil {
+		for _, q := range depString.FindAllStringSubmatch(d[1], -1) {
+			out[a.Normalize(first(q[1], q[2]))] = true
 		}
 	}
 	return out

@@ -4,6 +4,10 @@
 
 - The GitHub Action could not be loaded: a mistake in `action.yml` stopped it before it ran. It works now.
 - Python: an import that only a type checker reads (`if TYPE_CHECKING:`) no longer has to be a declared dependency. A name that does not exist is still reported.
+- Imports that used to slip past are found. Python: `import a; import b`, `try: import a` and `lazy import a` (Python 3.15). JavaScript: `import{a}from'b'` as built files write it, and a `require` made with `createRequire`.
+- Python: the modules new in 3.14 and 3.15 (`annotationlib`, `compression`, `profiling`) are no longer called packages that do not exist.
+- Python: a script that lists its own packages in a `# /// script` block (PEP 723) has declared them. Whether they exist, and how new they are, is still checked.
+- An import that was in the file before the change, and had no package behind it then either, is not held against the change. A missing package is still mentioned, one step less severely.
 
 ## v0.1.0 — 2026-12-01
 
