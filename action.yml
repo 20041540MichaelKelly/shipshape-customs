@@ -47,7 +47,7 @@ outputs:
     description: Number of warnings.
     value: ${{ steps.scan.outputs.warnings }}
   failed:
-    description: "true" when the check failed.
+    description: Whether the check failed, true or false.
     value: ${{ steps.scan.outputs.failed }}
 
 runs:
