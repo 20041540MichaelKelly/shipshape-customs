@@ -204,3 +204,34 @@ func TestNormalize(t *testing.T) {
 		}
 	}
 }
+
+func TestImportsForTypeCheckersAreMarked(t *testing.T) {
+	src := `import typing as t
+import requests
+
+if t.TYPE_CHECKING:
+    import typing_extensions as te
+
+    from pandas import DataFrame
+else:
+    import numpy
+
+class A:
+    if TYPE_CHECKING:
+        import scipy
+    import yaml
+`
+	got := map[string]bool{}
+	for _, im := range (Adapter{}).ParseImports("a.py", []byte(src), nil) {
+		got[im.Package] = im.TypeOnly
+	}
+	want := map[string]bool{"requests": false, "typing-extensions": true, "pandas": true, "numpy": false, "scipy": true, "pyyaml": false}
+	if len(got) != len(want) {
+		t.Fatalf("got %v, want %v", got, want)
+	}
+	for k, v := range want {
+		if got[k] != v {
+			t.Errorf("%s: type only %v, want %v", k, got[k], v)
+		}
+	}
+}

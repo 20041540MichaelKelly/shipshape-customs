@@ -15,6 +15,7 @@ func (Adapter) IsSource(p string) bool {
 var (
 	reImport     = regexp.MustCompile(`^\s*import\s+(.+)$`)
 	reFrom       = regexp.MustCompile(`^\s*from\s+([A-Za-z_][\w.]*)\s+import\b`)
+	reTypeGuard  = regexp.MustCompile(`^(\s*)if\s+(?:\w+\.)*TYPE_CHECKING\s*:`)
 	reDunder     = regexp.MustCompile(`\b__import__\s*\(\s*([^,)]+)`)
 	reImportlib  = regexp.MustCompile(`\bimportlib\.import_module\s*\(\s*([^,)]+)`)
 	reStrLiteral = regexp.MustCompile(`^(?:[rRbBuU]{0,2})(['"])([A-Za-z_][\w.]*)['"]$`)
@@ -24,12 +25,13 @@ var (
 func (a Adapter) ParseImports(p string, data []byte, local map[string]bool) []model.Import {
 	lines := sourceLines(p, data)
 	var out []model.Import
+	guard := -1 // how far an open "if TYPE_CHECKING:" is indented
 	add := func(module string, line int) {
 		top := strings.Split(module, ".")[0]
 		if top == "" || top == "__future__" || stdlib[top] || local[top] || local[strings.ToLower(top)] {
 			return
 		}
-		out = append(out, model.Import{Ecosystem: model.PyPI, Module: module, Package: PackageFor(top), File: p, Line: line})
+		out = append(out, model.Import{Ecosystem: model.PyPI, Module: module, Package: PackageFor(top), File: p, Line: line, TypeOnly: guard >= 0})
 	}
 	inDoc := ""
 	for i, raw := range lines {
@@ -51,6 +53,12 @@ func (a Adapter) ParseImports(p string, data []byte, local map[string]bool) []mo
 				inDoc = q
 				break
 			}
+		}
+		if in := len(code) - len(strings.TrimLeft(code, " \t")); strings.TrimSpace(code) != "" && in <= guard {
+			guard = -1
+		}
+		if m := reTypeGuard.FindStringSubmatch(code); m != nil && guard < 0 {
+			guard = len(m[1])
 		}
 		if m := reFrom.FindStringSubmatch(code); m != nil {
 			add(m[1], n)

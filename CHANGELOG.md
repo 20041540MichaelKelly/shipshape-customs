@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Python: an import that only a type checker reads (`if TYPE_CHECKING:`) no longer has to be a declared dependency. A name that does not exist is still reported.
+
 ## v0.1.0 — 2026-12-01
 
 First public release.
