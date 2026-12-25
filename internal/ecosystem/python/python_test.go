@@ -183,6 +183,30 @@ x = "import fake_in_string"
 	}
 }
 
+// An import can share its line with other code, and Python 3.15 lets it be lazy.
+func TestImportsWithinALine(t *testing.T) {
+	src := []byte(`import os; import one
+x = "a; import not_this"; import two
+try: import three
+except ImportError: from four import y
+if sys.version_info >= (3, 14): import annotationlib
+lazy import five, compression.zstd
+lazy from six_seven import z
+lazy = {"import": 1}
+from profiling import sampling
+if TYPE_CHECKING: import eight
+def f(): import nine; return nine
+`)
+	var got []string
+	for _, im := range (Adapter{}).ParseImports("a.py", src, nil) {
+		got = append(got, im.Module)
+		if im.TypeOnly != (im.Module == "eight") {
+			t.Errorf("%+v", im)
+		}
+	}
+	eq(t, got, []string{"one", "two", "three", "four", "five", "six_seven", "eight", "nine"})
+}
+
 func TestNotebookImports(t *testing.T) {
 	nb := []byte(`{"cells": [
   {"cell_type": "markdown", "source": ["import not_code\n"]},

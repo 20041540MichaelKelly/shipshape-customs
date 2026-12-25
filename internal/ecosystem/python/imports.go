@@ -13,9 +13,10 @@ func (Adapter) IsSource(p string) bool {
 }
 
 var (
-	reImport     = regexp.MustCompile(`^\s*import\s+(.+)$`)
-	reFrom       = regexp.MustCompile(`^\s*from\s+([A-Za-z_][\w.]*)\s+import\b`)
+	reImport     = regexp.MustCompile(`^\s*(?:lazy\s+)?import\s+(.+)$`) // lazy: new in Python 3.15
+	reFrom       = regexp.MustCompile(`^\s*(?:lazy\s+)?from\s+([A-Za-z_][\w.]*)\s+import\b`)
 	reTypeGuard  = regexp.MustCompile(`^(\s*)if\s+(?:\w+\.)*TYPE_CHECKING\s*:`)
+	reOneLine    = regexp.MustCompile(`^\s*(?:(?:try|else|finally)\s*|(?:if|elif|while|for|with|except|def|class|async)\b.*):\s*((?:lazy\s+)?(?:import|from)\s.*)$`)
 	reDunder     = regexp.MustCompile(`\b__import__\s*\(\s*([^,)]+)`)
 	reImportlib  = regexp.MustCompile(`\bimportlib\.import_module\s*\(\s*([^,)]+)`)
 	reStrLiteral = regexp.MustCompile(`^(?:[rRbBuU]{0,2})(['"])([A-Za-z_][\w.]*)['"]$`)
@@ -60,14 +61,19 @@ func (a Adapter) ParseImports(p string, data []byte, local map[string]bool) []mo
 		if m := reTypeGuard.FindStringSubmatch(code); m != nil && guard < 0 {
 			guard = len(m[1])
 		}
-		if m := reFrom.FindStringSubmatch(code); m != nil {
-			add(m[1], n)
-		} else if m := reImport.FindStringSubmatch(code); m != nil {
-			for _, part := range strings.Split(m[1], ",") {
-				mod := strings.TrimSpace(strings.Split(strings.TrimSpace(part), " as ")[0])
-				mod = strings.Trim(mod, "() \\")
-				if mod != "" {
-					add(mod, n)
+		for _, s := range statements(code) {
+			if m := reOneLine.FindStringSubmatch(s); m != nil {
+				s = m[1]
+			}
+			if m := reFrom.FindStringSubmatch(s); m != nil {
+				add(m[1], n)
+			} else if m := reImport.FindStringSubmatch(s); m != nil {
+				for _, part := range strings.Split(m[1], ",") {
+					mod := strings.TrimSpace(strings.Split(strings.TrimSpace(part), " as ")[0])
+					mod = strings.Trim(mod, "() \\")
+					if mod != "" {
+						add(mod, n)
+					}
 				}
 			}
 		}
@@ -120,6 +126,27 @@ func sourceLines(p string, data []byte) []string {
 		}
 	}
 	return lines
+}
+
+// statements splits a line at the semicolons that are not inside a string.
+func statements(s string) (out []string) {
+	from, in := 0, byte(0)
+	for i := 0; i < len(s); i++ {
+		switch c := s[i]; {
+		case in != 0 && c == '\\':
+			i++
+		case in != 0:
+			if c == in {
+				in = 0
+			}
+		case c == '\'' || c == '"':
+			in = c
+		case c == ';':
+			out = append(out, s[from:i])
+			from = i + 1
+		}
+	}
+	return append(out, s[from:])
 }
 
 func stripPyComment(s string) string {
@@ -193,9 +220,9 @@ var moduleToPackage = map[string]string{
 	"charset_normalizer": "charset-normalizer", "email_validator": "email-validator",
 }
 
-// stdlib is sys.stdlib_module_names for Python 3.13 (public names) plus modules
-// removed in 3.12/3.13 that older code still imports.
-var stdlib = toSet(`abc antigravity argparse array ast asyncio atexit base64 bdb binascii bisect builtins bz2 cProfile
+// stdlib is sys.stdlib_module_names for Python 3.13 (public names), the modules
+// new in 3.14 and 3.15, and those removed in 3.12/3.13 that older code still imports.
+var stdlib = toSet(`annotationlib compression profiling abc antigravity argparse array ast asyncio atexit base64 bdb binascii bisect builtins bz2 cProfile
 calendar cmath cmd code codecs codeop collections colorsys compileall concurrent configparser contextlib contextvars
 copy copyreg csv ctypes curses dataclasses datetime dbm decimal difflib dis doctest email encodings ensurepip enum
 errno faulthandler fcntl filecmp fileinput fnmatch fractions ftplib functools gc genericpath getopt getpass gettext

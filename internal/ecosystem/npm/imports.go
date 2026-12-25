@@ -24,11 +24,14 @@ func (Adapter) IsSource(p string) bool {
 
 var (
 	// import x from 'a' | import {x} from "a" | import 'a' | import type X from 'a'
-	reImport = regexp.MustCompile(`(?:^|[^\w$.])import\s+(?:[^'"\x60;()]*?\bfrom\s*)?(['"])([^'"\n]+)['"]`)
+	reImport = regexp.MustCompile(`(?:^|[^\w$.])import(?:\s*|[\s{*][^'"\x60;()]*?\bfrom\s*)(['"])([^'"\n]+)['"]`)
 	// export * from 'a' | export { x } from 'a'
-	reExport = regexp.MustCompile(`(?:^|[^\w$.])export\s+[^'"\x60;()]*?\bfrom\s*(['"])([^'"\n]+)['"]`)
+	reExport = regexp.MustCompile(`(?:^|[^\w$.])export[\s{*][^'"\x60;()]*?\bfrom\s*(['"])([^'"\n]+)['"]`)
 	// require('a') | import('a') | jest.mock('a') with a literal argument
 	reCallLit = regexp.MustCompile(`(?:^|[^\w$.])(require|import)\s*\(\s*(['"\x60])([^'"\x60\n$]+)['"\x60]\s*[,)]`)
+	// createRequire(import.meta.url) makes a require of its own, called at once or by a name of its own
+	reMadeCall = regexp.MustCompile(`\bcreateRequire\s*\([^()]*\)\s*\(\s*['"\x60]([^'"\x60\n$]+)['"\x60]\s*[,)]`)
+	reMadeName = regexp.MustCompile(`([A-Za-z_$][\w$]*)\s*=\s*(?:[\w$]+\.)?createRequire\s*\(`)
 	// require(x) | import(`./${x}`) | import(name) - anything that is not a plain literal
 	reCallAny = regexp.MustCompile(`(?:^|[^\w$.])(require|import)\s*\(\s*([^)\s][^)]*)\)`)
 )
@@ -68,6 +71,17 @@ func (a Adapter) ParseImports(p string, data []byte, local map[string]bool) []mo
 	for _, m := range reCallLit.FindAllSubmatchIndex(src, -1) {
 		literalAt[m[2]] = true
 		add(string(src[m[6]:m[7]]), m[6], false)
+	}
+	made := []*regexp.Regexp{reMadeCall}
+	for _, m := range reMadeName.FindAllSubmatch(src, -1) {
+		if name := string(m[1]); name != "require" {
+			made = append(made, regexp.MustCompile(`(?:^|[^\w$.])`+regexp.QuoteMeta(name)+`\s*\(\s*['"\x60]([^'"\x60\n$]+)['"\x60]\s*[,)]`))
+		}
+	}
+	for _, re := range made {
+		for _, m := range re.FindAllSubmatchIndex(src, -1) {
+			add(string(src[m[2]:m[3]]), m[2], false)
+		}
 	}
 	for _, m := range reCallAny.FindAllSubmatchIndex(src, -1) {
 		if literalAt[m[2]] {
