@@ -293,3 +293,29 @@ const importance = 'nothing'; exporter = "nothing-either"
 		t.Errorf("got %v, want %s", got, want)
 	}
 }
+
+func TestCodeHeldAsTextInATest(t *testing.T) {
+	src := `import a from "real-one";
+const x = 'import b from "text-one"; require("text-two")', y = "const c = require(\"text-three\")";
+const z = ` + "`import d from 'text-four'\nexport * from \"text-five\" ${require('real-two')} require('text-six')`" + `;
+const { w } = await import('real-three'); // it's fine
+`
+	names := func(file, src string) string {
+		var got []string
+		for _, im := range (Adapter{}).ParseImports(file, []byte(src), nil) {
+			got = append(got, im.Package)
+		}
+		sort.Strings(got)
+		return strings.Join(got, " ")
+	}
+	if got := names("tests/unit/a.test.ts", src); got != "real-one real-three real-two" {
+		t.Errorf("in a test: %q", got)
+	}
+	if got := names("src/a.ts", src); !strings.Contains(got, "text-one") || !strings.Contains(got, "text-four") {
+		t.Errorf("elsewhere a string may be run: %q", got)
+	}
+	// Quotes that do not add up: nothing is left out on the strength of them.
+	if got := names("a.test.js", "const q = `;\nimport a from 'real-one';\n"); got != "real-one" {
+		t.Errorf("%q", got)
+	}
+}

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- JavaScript: an import inside a string in a test file, such as `parse('import a from "a"')`, is text and no longer called an undeclared package. Everywhere else, strings are still read.
 - The GitHub Action could not be loaded: a mistake in `action.yml` stopped it before it ran. It works now.
 - Python: an import that only a type checker reads (`if TYPE_CHECKING:`) no longer has to be a declared dependency. A name that does not exist is still reported.
 - Imports that used to slip past are found. Python: `import a; import b`, `try: import a` and `lazy import a` (Python 3.15). JavaScript: `import{a}from'b'` as built files write it, and a `require` made with `createRequire`.
