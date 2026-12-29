@@ -64,7 +64,7 @@ func (a Adapter) ParseImports(p string, data []byte, local map[string]bool) []mo
 			return
 		}
 		pkg, ok := PackageOf(spec)
-		if !ok || local[pkg] {
+		if !ok || local[pkg] || under(strings.ToLower(spec), local) {
 			return
 		}
 		out = append(out, model.Import{Ecosystem: model.NPM, Module: spec, Package: pkg, File: p, Line: line})
@@ -101,6 +101,17 @@ func (a Adapter) ParseImports(p string, data []byte, local map[string]bool) []mo
 		add(arg, m[4], m[2], true)
 	}
 	return out
+}
+
+// under says whether a name starts with one of the project's own, such as
+// "@ui/" for "@ui/button".
+func under(spec string, local map[string]bool) bool {
+	for i := 0; i < len(spec); i++ {
+		if spec[i] == '/' && local[spec[:i+1]] {
+			return true
+		}
+	}
+	return local[spec]
 }
 
 // PackageOf maps an import specifier to the npm package that provides it.
