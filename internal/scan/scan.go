@@ -176,6 +176,9 @@ func Build(repo *gitsrc.Repo, cfg config.Config, agentFlag string) (checks.Input
 	}
 	sum.ChangedFiles = len(changed)
 	local := localModules(headFiles, ownNames)
+	for n := range shortNames(headFiles, repo.ReadHead) {
+		local[model.NPM][n] = true
+	}
 	for _, f := range changed {
 		for _, a := range adapters {
 			if !a.IsSource(f) {

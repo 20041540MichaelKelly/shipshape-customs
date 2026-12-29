@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- JavaScript: names a project gives to its own files are no longer called packages that do not exist. That covers `paths` in `tsconfig.json`, `alias` in the settings of Vite and other bundlers, and `imports` in `deno.json`, where a package can also come from JSR.
 - JavaScript: an import inside a string in a test file, such as `parse('import a from "a"')`, is text and no longer called an undeclared package. Everywhere else, strings are still read.
 - The GitHub Action could not be loaded: a mistake in `action.yml` stopped it before it ran. It works now.
 - Python: an import that only a type checker reads (`if TYPE_CHECKING:`) no longer has to be a declared dependency. A name that does not exist is still reported.
